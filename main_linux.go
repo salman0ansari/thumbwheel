@@ -261,11 +261,7 @@ func main() {
 		useXInput = xinputErr == nil
 	}
 	if useXInput {
-		if *stepsFlag != 1 {
-			fmt.Fprintln(os.Stderr, "-steps is available only with -backend evdev")
-			os.Exit(2)
-		}
-		if err := runXInput(*xidFlag, *reverseFlag); err != nil {
+		if err := runXInput(*xidFlag, *stepsFlag, *reverseFlag); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

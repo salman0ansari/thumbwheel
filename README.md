@@ -1,6 +1,7 @@
 # thumbwheel
 
-`thumbwheel` turns a mouse's two side buttons into system-wide scrolling on Linux.
+`thumbwheel` turns a mouse's two side buttons into system-wide scrolling on Linux
+and Windows.
 It automatically uses XInput on X11 and falls back to evdev/uinput on Wayland.
 
 - Back (`BTN_SIDE` or `BTN_BACK`) scrolls up.
@@ -24,9 +25,12 @@ Run it as your normal desktop user—do **not** use `sudo`:
 ./thumbwheel
 ```
 
-The X11 backend remaps physical buttons 8 and 9 to wheel buttons 4 and 5. It
-restores the original map when you press `Ctrl+C`. If more than one suitable
-mouse is attached, select the ID shown by `xinput list`:
+The X11 backend captures physical buttons 8 and 9, blocks their normal
+Back/Forward action, and emits labeled XTEST wheel events. This works with
+applications that ignore a simple button-map change. It requires `xinput`,
+`xdotool`, and GNU `stdbuf`, and restores the original map when you press
+`Ctrl+C`. If more than one suitable mouse is attached, select the ID shown by
+`xinput list`:
 
 ```sh
 ./thumbwheel -xid 10
@@ -65,6 +69,7 @@ speed or swap directions:
 
 ```sh
 sudo ./thumbwheel -backend evdev -steps 3
+./thumbwheel -steps 3
 ./thumbwheel -reverse
 ```
 
