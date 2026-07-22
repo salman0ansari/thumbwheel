@@ -6,6 +6,7 @@ It automatically uses XInput on X11 and falls back to evdev/uinput on Wayland.
 
 - Back (`BTN_SIDE` or `BTN_BACK`) scrolls up.
 - Forward (`BTN_EXTRA` or `BTN_FORWARD`) scrolls down.
+- Holding either button keeps scrolling until it is released.
 - Other movement, clicks, and wheel events continue normally.
 - The original Back/Forward button events are blocked while it runs.
 
@@ -71,7 +72,11 @@ speed or swap directions:
 sudo ./thumbwheel -backend evdev -steps 3
 ./thumbwheel -steps 3
 ./thumbwheel -reverse
+./thumbwheel -hold-delay 250ms -repeat-interval 50ms
 ```
+
+`-hold-delay` controls how long a button must be held before repeating starts.
+`-repeat-interval` controls the speed while it is held.
 
 Running permanently as a normal user is best done with a small udev rule and a
 systemd user service. The exact udev match should be based on the mouse's vendor

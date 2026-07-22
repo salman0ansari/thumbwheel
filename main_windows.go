@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -33,6 +34,7 @@ var (
 	hookCallback        uintptr
 	scrollAmount        int32
 	reverseButtons      bool
+	wheelRepeater       *scrollRepeater
 )
 
 type point struct {
@@ -94,15 +96,17 @@ func mouseHook(code int, wParam uintptr, lParam uintptr) uintptr {
 		button := uint16(info.mouseData >> 16)
 
 		if button == xButton1 || button == xButton2 {
+			direction := 1
+			if button == xButton2 {
+				direction = -1
+			}
+			if reverseButtons {
+				direction = -direction
+			}
 			if wParam == wmXButtonDown {
-				delta := scrollAmount
-				if button == xButton2 {
-					delta = -delta
-				}
-				if reverseButtons {
-					delta = -delta
-				}
-				emitWheel(delta)
+				wheelRepeater.set(direction, true)
+			} else if wParam == wmXButtonUp {
+				wheelRepeater.set(direction, false)
 			}
 
 			// Returning a non-zero value prevents browsers from receiving
@@ -118,15 +122,30 @@ func mouseHook(code int, wParam uintptr, lParam uintptr) uintptr {
 func main() {
 	lines := flag.Int("lines", 3, "approximate number of lines to scroll per click")
 	reverse := flag.Bool("reverse", false, "swap the up and down directions")
+	holdDelay := flag.Duration("hold-delay", 300*time.Millisecond, "delay before held-button scrolling repeats")
+	repeatInterval := flag.Duration("repeat-interval", 60*time.Millisecond, "delay between held-button scroll events")
 	flag.Parse()
 
 	if *lines < 1 || *lines > 100 {
 		fmt.Fprintln(os.Stderr, "-lines must be between 1 and 100")
 		os.Exit(2)
 	}
+	if *holdDelay < 0 {
+		fmt.Fprintln(os.Stderr, "-hold-delay must not be negative")
+		os.Exit(2)
+	}
+	if *repeatInterval <= 0 {
+		fmt.Fprintln(os.Stderr, "-repeat-interval must be greater than zero")
+		os.Exit(2)
+	}
 
 	scrollAmount = int32(*lines * wheelDelta)
 	reverseButtons = *reverse
+	wheelRepeater = newScrollRepeater(*holdDelay, *repeatInterval, func(direction int) error {
+		emitWheel(int32(direction) * scrollAmount)
+		return nil
+	})
+	defer wheelRepeater.close()
 	hookCallback = syscall.NewCallback(mouseHook)
 
 	hook, _, hookErr := setWindowsHookEx.Call(whMouseLL, hookCallback, 0, 0)
@@ -138,6 +157,7 @@ func main() {
 
 	fmt.Printf("Side-button scrolling is active (%d lines per click).\n", *lines)
 	fmt.Println("Back button: up | Forward button: down")
+	fmt.Printf("Hold-to-scroll starts after %s and repeats every %s.\n", *holdDelay, *repeatInterval)
 	fmt.Println("Keep this window open. Press Ctrl+C to stop.")
 
 	var msg message

@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -200,40 +201,91 @@ func isDownButton(code uint16) bool {
 	return code == btnExtra || code == btnForward
 }
 
-func run(source, virtual *os.File, steps int32, reverse bool) error {
-	var event inputEvent
-	for {
-		_, err := io.ReadFull(source, bytesOf(&event))
-		if err != nil {
-			return fmt.Errorf("read mouse events: %w", err)
-		}
+type virtualMouseWriter struct {
+	file *os.File
+	mu   sync.Mutex
+}
 
-		if event.type_ == evKey && (isUpButton(event.code) || isDownButton(event.code)) {
-			// Swallow both press and release. On press, substitute a wheel event;
-			// the physical device's following SYN_REPORT is relayed below.
-			if event.value == 1 {
-				delta := steps
+func (writer *virtualMouseWriter) write(event *inputEvent) error {
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	return writeAll(writer.file, bytesOf(event))
+}
+
+func (writer *virtualMouseWriter) scroll(delta int32) error {
+	now := syscall.NsecToTimeval(time.Now().UnixNano())
+	wheel := inputEvent{time: now, type_: evRel, code: relWheel, value: delta}
+	syncEvent := inputEvent{time: now, type_: evSyn}
+
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	if err := writeAll(writer.file, bytesOf(&wheel)); err != nil {
+		return err
+	}
+	return writeAll(writer.file, bytesOf(&syncEvent))
+}
+
+func run(
+	source,
+	virtual *os.File,
+	steps int32,
+	reverse bool,
+	holdDelay time.Duration,
+	repeatInterval time.Duration,
+) error {
+	writer := &virtualMouseWriter{file: virtual}
+	repeater := newScrollRepeater(holdDelay, repeatInterval, func(direction int) error {
+		if err := writer.scroll(int32(direction) * steps); err != nil {
+			return fmt.Errorf("write scroll event: %w", err)
+		}
+		return nil
+	})
+	defer repeater.close()
+
+	events := make(chan inputEvent, 64)
+	readErrors := make(chan error, 1)
+	go func() {
+		for {
+			var event inputEvent
+			if _, err := io.ReadFull(source, bytesOf(&event)); err != nil {
+				readErrors <- fmt.Errorf("read mouse events: %w", err)
+				return
+			}
+			events <- event
+		}
+	}()
+
+	for {
+		select {
+		case err := <-readErrors:
+			return err
+		case err := <-repeater.errors:
+			return err
+		case event := <-events:
+			if event.type_ == evKey && (isUpButton(event.code) || isDownButton(event.code)) {
+				// Swallow press, release, and any hardware repeat events. The
+				// repeater emits a complete wheel/SYN frame for each scroll step.
+				direction := 1
 				if isDownButton(event.code) {
-					delta = -delta
+					direction = -1
 				}
 				if reverse {
-					delta = -delta
+					direction = -direction
 				}
-				event.type_ = evRel
-				event.code = relWheel
-				event.value = delta
-				if err := writeAll(virtual, bytesOf(&event)); err != nil {
-					return fmt.Errorf("write scroll event: %w", err)
+				if event.value == 1 {
+					repeater.set(direction, true)
+				} else if event.value == 0 {
+					repeater.set(direction, false)
 				}
+				continue
 			}
-			continue
-		}
 
-		// Mouse devices sometimes send EV_MSC scan metadata. It is not needed
-		// by the virtual mouse, so relay only its declared event types.
-		if event.type_ == evSyn || event.type_ == evKey || event.type_ == evRel {
-			if err := writeAll(virtual, bytesOf(&event)); err != nil {
-				return fmt.Errorf("relay mouse event: %w", err)
+			// Mouse devices sometimes send EV_MSC scan metadata. It is not needed
+			// by the virtual mouse, so relay only its declared event types.
+			if event.type_ == evSyn || event.type_ == evKey || event.type_ == evRel {
+				if err := writer.write(&event); err != nil {
+					return fmt.Errorf("relay mouse event: %w", err)
+				}
 			}
 		}
 	}
@@ -245,6 +297,8 @@ func main() {
 	deviceFlag := flag.String("device", "", "physical mouse event device (auto-detected if unique)")
 	stepsFlag := flag.Int("steps", 1, "wheel steps emitted per side-button click")
 	reverseFlag := flag.Bool("reverse", false, "swap the up and down directions")
+	holdDelayFlag := flag.Duration("hold-delay", 300*time.Millisecond, "delay before held-button scrolling repeats")
+	repeatIntervalFlag := flag.Duration("repeat-interval", 60*time.Millisecond, "delay between held-button scroll events")
 	flag.Parse()
 	if *stepsFlag < 1 || *stepsFlag > 100 {
 		fmt.Fprintln(os.Stderr, "-steps must be between 1 and 100")
@@ -254,6 +308,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "-backend must be auto, xinput, or evdev")
 		os.Exit(2)
 	}
+	if *holdDelayFlag < 0 {
+		fmt.Fprintln(os.Stderr, "-hold-delay must not be negative")
+		os.Exit(2)
+	}
+	if *repeatIntervalFlag <= 0 {
+		fmt.Fprintln(os.Stderr, "-repeat-interval must be greater than zero")
+		os.Exit(2)
+	}
 
 	useXInput := *backendFlag == "xinput"
 	if *backendFlag == "auto" && os.Getenv("DISPLAY") != "" {
@@ -261,7 +323,13 @@ func main() {
 		useXInput = xinputErr == nil
 	}
 	if useXInput {
-		if err := runXInput(*xidFlag, *stepsFlag, *reverseFlag); err != nil {
+		if err := runXInput(
+			*xidFlag,
+			*stepsFlag,
+			*reverseFlag,
+			*holdDelayFlag,
+			*repeatIntervalFlag,
+		); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -310,8 +378,16 @@ func main() {
 
 	fmt.Printf("Using %s\n", devicePath)
 	fmt.Println("Side-button scrolling is active: Back = up, Forward = down")
+	fmt.Printf("Hold-to-scroll starts after %s and repeats every %s.\n", *holdDelayFlag, *repeatIntervalFlag)
 	fmt.Println("Press Ctrl+C to stop and restore normal mouse handling.")
-	if err := run(source, virtual, int32(*stepsFlag), *reverseFlag); err != nil {
+	if err := run(
+		source,
+		virtual,
+		int32(*stepsFlag),
+		*reverseFlag,
+		*holdDelayFlag,
+		*repeatIntervalFlag,
+	); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

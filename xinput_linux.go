@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 var pointerIDPattern = regexp.MustCompile(`id=(\d+)\s+\[slave\s+pointer`)
@@ -25,20 +26,23 @@ var (
 type rawButtonEvent struct {
 	deviceID string
 	button   int
+	pressed  bool
 }
 
 type rawButtonParser struct {
-	inPress bool
-	device  string
+	inButton bool
+	pressed  bool
+	device   string
 }
 
 func (parser *rawButtonParser) consume(line string) (rawButtonEvent, bool) {
 	if strings.HasPrefix(line, "EVENT type ") {
-		parser.inPress = strings.Contains(line, "(RawButtonPress)")
+		parser.inButton = strings.Contains(line, "(RawButtonPress)") || strings.Contains(line, "(RawButtonRelease)")
+		parser.pressed = strings.Contains(line, "(RawButtonPress)")
 		parser.device = ""
 		return rawButtonEvent{}, false
 	}
-	if !parser.inPress {
+	if !parser.inButton {
 		return rawButtonEvent{}, false
 	}
 	if match := rawDevicePattern.FindStringSubmatch(line); match != nil {
@@ -53,7 +57,7 @@ func (parser *rawButtonParser) consume(line string) (rawButtonEvent, bool) {
 	if err != nil {
 		return rawButtonEvent{}, false
 	}
-	return rawButtonEvent{deviceID: parser.device, button: button}, true
+	return rawButtonEvent{deviceID: parser.device, button: button, pressed: parser.pressed}, true
 }
 
 func getButtonMap(id string) ([]string, error) {
@@ -138,7 +142,13 @@ func emitXInputWheel(xdotoolPath string, button, steps int) error {
 	return nil
 }
 
-func runXInput(requestedID string, steps int, reverse bool) error {
+func runXInput(
+	requestedID string,
+	steps int,
+	reverse bool,
+	holdDelay time.Duration,
+	repeatInterval time.Duration,
+) error {
 	id, original, err := chooseXInputMouse(requestedID)
 	if err != nil {
 		return err
@@ -194,8 +204,18 @@ func runXInput(requestedID string, steps int, reverse bool) error {
 		}
 	}()
 
+	repeater := newScrollRepeater(holdDelay, repeatInterval, func(direction int) error {
+		wheelButton := 4
+		if direction < 0 {
+			wheelButton = 5
+		}
+		return emitXInputWheel(xdotoolPath, wheelButton, steps)
+	})
+	defer repeater.close()
+
 	fmt.Printf("Using XInput device %s (no root access needed)\n", id)
 	fmt.Printf("Side-button scrolling is active (%d wheel step(s) per click): Back = up, Forward = down\n", steps)
+	fmt.Printf("Hold-to-scroll starts after %s and repeats every %s.\n", holdDelay, repeatInterval)
 	fmt.Println("Press Ctrl+C to stop and restore the original button mapping.")
 
 	events := make(chan rawButtonEvent)
@@ -227,20 +247,20 @@ func runXInput(requestedID string, steps int, reverse bool) error {
 				return fmt.Errorf("read XInput events: %w", scanErr)
 			}
 			return fmt.Errorf("capture XInput events: event listener stopped unexpectedly")
+		case repeatErr := <-repeater.errors:
+			return repeatErr
 		case event := <-events:
 			if event.deviceID != id || (event.button != 8 && event.button != 9) {
 				continue
 			}
-			wheelButton := 4
+			direction := 1
 			if event.button == 9 {
-				wheelButton = 5
+				direction = -1
 			}
 			if reverse {
-				wheelButton = 9 - wheelButton
+				direction = -direction
 			}
-			if err := emitXInputWheel(xdotoolPath, wheelButton, steps); err != nil {
-				return err
-			}
+			repeater.set(direction, event.pressed)
 		}
 	}
 }
