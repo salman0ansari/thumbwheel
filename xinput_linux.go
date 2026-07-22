@@ -107,7 +107,9 @@ func runXInput(requestedID string, reverse bool) error {
 	fmt.Println("Press Ctrl+C to stop and restore the original button mapping.")
 
 	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM)
+	// Terminal emulators commonly send SIGHUP when their window is closed.
+	// Handling it here ensures the original Back/Forward mapping is restored.
+	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	<-interrupt
 	signal.Stop(interrupt)
 	return nil

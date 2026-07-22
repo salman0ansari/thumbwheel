@@ -304,7 +304,7 @@ func main() {
 	defer ioctl(source.Fd(), eviocGrab, 0)
 
 	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		<-interrupt
 		ioctl(source.Fd(), eviocGrab, 0)
