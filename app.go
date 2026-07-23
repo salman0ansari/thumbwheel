@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+	"fyne.io/systray"
 )
 
 //go:embed assets/thumbwheel-icon.png
@@ -90,7 +91,17 @@ func runDesktop(initialSettings settings, minimized bool) error {
 	window := application.NewWindow("Thumbwheel")
 	window.SetIcon(icon)
 	window.Resize(fyne.NewSize(560, 680))
-	window.SetCloseIntercept(window.Hide)
+	windowVisible := false
+	showWindow := func() {
+		window.Show()
+		window.RequestFocus()
+		windowVisible = true
+	}
+	hideWindow := func() {
+		window.Hide()
+		windowVisible = false
+	}
+	window.SetCloseIntercept(hideWindow)
 
 	controller := newBackendController()
 	currentSettings := initialSettings
@@ -257,8 +268,7 @@ func runDesktop(initialSettings settings, minimized bool) error {
 		desktopApplication.SetSystemTrayIcon(icon)
 		desktopApplication.SetSystemTrayMenu(fyne.NewMenu("Thumbwheel",
 			fyne.NewMenuItem("Show settings", func() {
-				window.Show()
-				window.RequestFocus()
+				showWindow()
 			}),
 			fyne.NewMenuItem("Turn on", func() { go start(currentSettings) }),
 			fyne.NewMenuItem("Turn off", func() { go stop() }),
@@ -266,6 +276,17 @@ func runDesktop(initialSettings settings, minimized bool) error {
 			fyne.NewMenuItem("Quit", quit),
 		))
 		desktopApplication.SetSystemTrayWindow(window)
+		// Fyne shows regular decorated windows on tray click by default. Override
+		// that handler so repeated primary clicks show and hide this settings window.
+		systray.SetOnTapped(func() {
+			fyne.Do(func() {
+				if windowVisible {
+					hideWindow()
+					return
+				}
+				showWindow()
+			})
+		})
 	}
 
 	updateStatus(controller.Status())
@@ -277,7 +298,7 @@ func runDesktop(initialSettings settings, minimized bool) error {
 	}()
 	go start(currentSettings)
 	if !minimized {
-		window.Show()
+		showWindow()
 	}
 	application.Run()
 	stop()
