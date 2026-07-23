@@ -3,14 +3,17 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"image/color"
 	"strconv"
 	"strings"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -63,6 +66,22 @@ func statusText(status backendStatus) string {
 	}
 }
 
+func statusColor(status backendStatus) color.Color {
+	switch status.State {
+	case backendRunning:
+		return color.NRGBA{R: 38, G: 188, B: 112, A: 255}
+	case backendStarting, backendStopping:
+		return color.NRGBA{R: 235, G: 165, B: 46, A: 255}
+	case backendStopped:
+		if status.Err != nil {
+			return color.NRGBA{R: 218, G: 77, B: 91, A: 255}
+		}
+		return color.NRGBA{R: 125, G: 132, B: 145, A: 255}
+	default:
+		return color.NRGBA{R: 125, G: 132, B: 145, A: 255}
+	}
+}
+
 func runDesktop(initialSettings settings, minimized bool) error {
 	application := app.NewWithID("io.thumbwheel.app")
 	icon := fyne.NewStaticResource("thumbwheel-icon.png", thumbwheelIcon)
@@ -70,7 +89,7 @@ func runDesktop(initialSettings settings, minimized bool) error {
 
 	window := application.NewWindow("Thumbwheel")
 	window.SetIcon(icon)
-	window.Resize(fyne.NewSize(500, 460))
+	window.Resize(fyne.NewSize(560, 680))
 	window.SetCloseIntercept(window.Hide)
 
 	controller := newBackendController()
@@ -78,6 +97,9 @@ func runDesktop(initialSettings settings, minimized bool) error {
 
 	status := widget.NewLabel("")
 	status.Wrapping = fyne.TextWrapWord
+	status.Importance = widget.LowImportance
+	statusLight := canvas.NewCircle(statusColor(backendStatus{State: backendStopped}))
+	statusIndicator := container.NewGridWrap(fyne.NewSize(12, 12), statusLight)
 	backend := widget.NewSelect([]string{"auto", "xinput", "evdev"}, nil)
 	backend.SetSelected(currentSettings.Backend)
 	xid := widget.NewEntry()
@@ -99,19 +121,29 @@ func runDesktop(initialSettings settings, minimized bool) error {
 		autostart.SetChecked(enabled)
 	}
 
-	toggle := widget.NewButton("Turn on", nil)
+	toggle := widget.NewButtonWithIcon("Turn on", theme.MediaPlayIcon(), nil)
+	toggle.Importance = widget.SuccessImportance
 	updateStatus := func(next backendStatus) {
 		status.SetText(statusText(next))
+		statusLight.FillColor = statusColor(next)
+		statusLight.Refresh()
 		switch next.State {
 		case backendRunning:
 			toggle.SetText("Turn off")
+			toggle.SetIcon(theme.MediaPauseIcon())
+			toggle.Importance = widget.DangerImportance
 			toggle.Enable()
 		case backendStarting, backendStopping:
+			toggle.SetIcon(theme.MediaPauseIcon())
+			toggle.Importance = widget.MediumImportance
 			toggle.Disable()
 		default:
 			toggle.SetText("Turn on")
+			toggle.SetIcon(theme.MediaPlayIcon())
+			toggle.Importance = widget.SuccessImportance
 			toggle.Enable()
 		}
+		toggle.Refresh()
 	}
 
 	start := func(settings settings) {
@@ -133,16 +165,7 @@ func runDesktop(initialSettings settings, minimized bool) error {
 		}()
 	}
 
-	form := widget.NewForm(
-		widget.NewFormItem("Backend", backend),
-		widget.NewFormItem("XInput device ID", xid),
-		widget.NewFormItem("evdev device", device),
-		widget.NewFormItem("Scroll steps", steps),
-		widget.NewFormItem("Hold delay", holdDelay),
-		widget.NewFormItem("Repeat interval", repeatInterval),
-	)
-	form.SubmitText = "Save & restart"
-	form.OnSubmit = func() {
+	applySettings := func() {
 		candidate, err := settingsFromControls(backend, xid, device, steps, reverse, holdDelay, repeatInterval)
 		if err != nil {
 			dialog.ShowError(err, window)
@@ -165,6 +188,8 @@ func runDesktop(initialSettings settings, minimized bool) error {
 			start(settings)
 		}(candidate)
 	}
+	save := widget.NewButtonWithIcon("Save & restart", theme.ConfirmIcon(), applySettings)
+	save.Importance = widget.HighImportance
 
 	quit := func() {
 		go func() {
@@ -172,16 +197,61 @@ func runDesktop(initialSettings settings, minimized bool) error {
 			application.Quit()
 		}()
 	}
-	window.SetContent(container.NewBorder(
+	headerIcon := canvas.NewImageFromResource(icon)
+	headerIcon.SetMinSize(fyne.NewSize(58, 58))
+	headerIcon.FillMode = canvas.ImageFillContain
+	headerTitle := canvas.NewText("Thumbwheel", theme.ForegroundColor())
+	headerTitle.TextSize = 28
+	headerTitle.TextStyle = fyne.TextStyle{Bold: true}
+	headerSubtitle := widget.NewLabel("Make your mouse side buttons scroll.")
+	headerSubtitle.Importance = widget.LowImportance
+	header := container.NewHBox(headerIcon, container.NewVBox(headerTitle, headerSubtitle))
+
+	activityCard := widget.NewCard(
+		"Side-button scrolling",
+		"Back scrolls up · Forward scrolls down",
 		container.NewVBox(
-			widget.NewLabelWithStyle("Thumbwheel", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-			status,
+			container.NewBorder(nil, nil, statusIndicator, nil, status),
+			container.NewPadded(toggle),
 		),
-		container.NewVBox(toggle, reverse, autostart),
-		nil,
-		nil,
-		form,
-	))
+	)
+	backendCard := widget.NewCard(
+		"Connection",
+		"Choose how Thumbwheel listens to your mouse.",
+		widget.NewForm(widget.NewFormItem("Backend", backend)),
+	)
+	behaviorCard := widget.NewCard(
+		"Scroll behavior",
+		"Tune each press and held-button repeat.",
+		container.NewVBox(
+			reverse,
+			widget.NewForm(
+				widget.NewFormItem("Scroll steps", steps),
+				widget.NewFormItem("Hold delay", holdDelay),
+				widget.NewFormItem("Repeat interval", repeatInterval),
+			),
+		),
+	)
+	devicePicker := widget.NewForm(
+		widget.NewFormItem("XInput device ID", xid),
+		widget.NewFormItem("evdev device", device),
+	)
+	advanced := widget.NewAccordion(widget.NewAccordionItem("Advanced device selection", devicePicker))
+	startupCard := widget.NewCard(
+		"Startup",
+		"Launch Thumbwheel minimized when you log in.",
+		container.NewVBox(autostart),
+	)
+	content := container.NewVBox(
+		header,
+		activityCard,
+		backendCard,
+		behaviorCard,
+		advanced,
+		startupCard,
+		save,
+	)
+	window.SetContent(container.NewPadded(container.NewVScroll(content)))
 
 	if desktopApplication, ok := application.(desktop.App); ok {
 		desktopApplication.SetSystemTrayIcon(icon)
