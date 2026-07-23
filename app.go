@@ -84,6 +84,14 @@ func statusColor(status backendStatus) color.Color {
 }
 
 func runDesktop(initialSettings settings, minimized bool) error {
+	// Every widget update initiated by our backend goroutines is queued through
+	// fyne.Do below. Declare that migration explicitly so Fyne uses its modern
+	// threading model instead of its legacy compatibility checker.
+	app.SetMetadata(fyne.AppMetadata{
+		ID:         "io.thumbwheel.app",
+		Name:       "Thumbwheel",
+		Migrations: map[string]bool{"fyneDo": true},
+	})
 	application := app.NewWithID("io.thumbwheel.app")
 	icon := fyne.NewStaticResource("thumbwheel-icon.png", thumbwheelIcon)
 	application.SetIcon(icon)
