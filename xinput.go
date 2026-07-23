@@ -1,19 +1,15 @@
-//go:build linux
-
 package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
-	"time"
 )
 
 var pointerIDPattern = regexp.MustCompile(`id=(\d+)\s+\[slave\s+pointer`)
@@ -143,13 +139,10 @@ func emitXInputWheel(xdotoolPath string, button, steps int) error {
 }
 
 func runXInput(
-	requestedID string,
-	steps int,
-	reverse bool,
-	holdDelay time.Duration,
-	repeatInterval time.Duration,
+	ctx context.Context,
+	settings settings,
 ) error {
-	id, original, err := chooseXInputMouse(requestedID)
+	id, original, err := chooseXInputMouse(settings.XInputDeviceID)
 	if err != nil {
 		return err
 	}
@@ -204,42 +197,39 @@ func runXInput(
 		}
 	}()
 
+	holdDelay, repeatInterval, err := settings.durations()
+	if err != nil {
+		return err
+	}
 	repeater := newScrollRepeater(holdDelay, repeatInterval, func(direction int) error {
 		wheelButton := 4
 		if direction < 0 {
 			wheelButton = 5
 		}
-		return emitXInputWheel(xdotoolPath, wheelButton, steps)
+		return emitXInputWheel(xdotoolPath, wheelButton, settings.Steps)
 	})
 	defer repeater.close()
 
-	fmt.Printf("Using XInput device %s (no root access needed)\n", id)
-	fmt.Printf("Side-button scrolling is active (%d wheel step(s) per click): Back = up, Forward = down\n", steps)
-	fmt.Printf("Hold-to-scroll starts after %s and repeats every %s.\n", holdDelay, repeatInterval)
-	fmt.Println("Press Ctrl+C to stop and restore the original button mapping.")
-
-	events := make(chan rawButtonEvent)
+	events := make(chan rawButtonEvent, 64)
 	scanDone := make(chan error, 1)
 	go func() {
 		scanner := bufio.NewScanner(stdout)
 		var parser rawButtonParser
 		for scanner.Scan() {
 			if event, ok := parser.consume(scanner.Text()); ok {
-				events <- event
+				select {
+				case events <- event:
+				case <-ctx.Done():
+					return
+				}
 			}
 		}
 		scanDone <- scanner.Err()
 	}()
 
-	interrupt := make(chan os.Signal, 1)
-	// Terminal emulators commonly send SIGHUP when their window is closed.
-	// Handling it here ensures the original Back/Forward mapping is restored.
-	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(interrupt)
-
 	for {
 		select {
-		case <-interrupt:
+		case <-ctx.Done():
 			return nil
 		case scanErr := <-scanDone:
 			stopCapture()
@@ -257,7 +247,7 @@ func runXInput(
 			if event.button == 9 {
 				direction = -1
 			}
-			if reverse {
+			if settings.Reverse {
 				direction = -direction
 			}
 			repeater.set(direction, event.pressed)

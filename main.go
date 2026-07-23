@@ -1,8 +1,7 @@
-//go:build linux
-
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -225,7 +224,8 @@ func (writer *virtualMouseWriter) scroll(delta int32) error {
 	return writeAll(writer.file, bytesOf(&syncEvent))
 }
 
-func run(
+func runEvdev(
+	ctx context.Context,
 	source,
 	virtual *os.File,
 	steps int32,
@@ -248,16 +248,28 @@ func run(
 		for {
 			var event inputEvent
 			if _, err := io.ReadFull(source, bytesOf(&event)); err != nil {
-				readErrors <- fmt.Errorf("read mouse events: %w", err)
+				select {
+				case readErrors <- fmt.Errorf("read mouse events: %w", err):
+				case <-ctx.Done():
+				}
 				return
 			}
-			events <- event
+			select {
+			case events <- event:
+			case <-ctx.Done():
+				return
+			}
 		}
 	}()
 
 	for {
 		select {
+		case <-ctx.Done():
+			return nil
 		case err := <-readErrors:
+			if ctx.Err() != nil {
+				return nil
+			}
 			return err
 		case err := <-repeater.errors:
 			return err
@@ -291,103 +303,121 @@ func run(
 	}
 }
 
-func main() {
-	backendFlag := flag.String("backend", "auto", "input backend: auto, xinput, or evdev")
-	xidFlag := flag.String("xid", "", "XInput device ID (auto-detected if unique)")
-	deviceFlag := flag.String("device", "", "physical mouse event device (auto-detected if unique)")
-	stepsFlag := flag.Int("steps", 1, "wheel steps emitted per side-button click")
-	reverseFlag := flag.Bool("reverse", false, "swap the up and down directions")
-	holdDelayFlag := flag.Duration("hold-delay", 300*time.Millisecond, "delay before held-button scrolling repeats")
-	repeatIntervalFlag := flag.Duration("repeat-interval", 60*time.Millisecond, "delay between held-button scroll events")
-	flag.Parse()
-	if *stepsFlag < 1 || *stepsFlag > 100 {
-		fmt.Fprintln(os.Stderr, "-steps must be between 1 and 100")
-		os.Exit(2)
-	}
-	if *backendFlag != "auto" && *backendFlag != "xinput" && *backendFlag != "evdev" {
-		fmt.Fprintln(os.Stderr, "-backend must be auto, xinput, or evdev")
-		os.Exit(2)
-	}
-	if *holdDelayFlag < 0 {
-		fmt.Fprintln(os.Stderr, "-hold-delay must not be negative")
-		os.Exit(2)
-	}
-	if *repeatIntervalFlag <= 0 {
-		fmt.Fprintln(os.Stderr, "-repeat-interval must be greater than zero")
-		os.Exit(2)
-	}
-
-	useXInput := *backendFlag == "xinput"
-	if *backendFlag == "auto" && os.Getenv("DISPLAY") != "" {
-		_, xinputErr := exec.LookPath("xinput")
-		useXInput = xinputErr == nil
-	}
-	if useXInput {
-		if err := runXInput(
-			*xidFlag,
-			*stepsFlag,
-			*reverseFlag,
-			*holdDelayFlag,
-			*repeatIntervalFlag,
-		); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-
-	devicePath, err := chooseDevice(*deviceFlag)
+func runEvdevBackend(ctx context.Context, settings settings) error {
+	devicePath, err := chooseDevice(settings.DevicePath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 
 	source, err := os.OpenFile(devicePath, os.O_RDONLY, 0)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "open %s: %v\n", devicePath, err)
-		fmt.Fprintln(os.Stderr, "Run as root, or grant your user access to the input and uinput devices.")
-		os.Exit(1)
+		return fmt.Errorf("open %s: %w", devicePath, err)
 	}
 	defer source.Close()
 
 	virtual, err := createVirtualMouse()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		fmt.Fprintln(os.Stderr, "Run as root, or grant your user access to the input and uinput devices.")
-		os.Exit(1)
+		return err
 	}
 	defer func() {
-		ioctl(virtual.Fd(), uiDevDestroy, 0)
-		virtual.Close()
+		_ = ioctl(virtual.Fd(), uiDevDestroy, 0)
+		_ = virtual.Close()
 	}()
 
 	if err := ioctl(source.Fd(), eviocGrab, 1); err != nil {
-		fmt.Fprintf(os.Stderr, "grab %s: %v\n", devicePath, err)
-		os.Exit(1)
+		return fmt.Errorf("grab %s: %w", devicePath, err)
 	}
 	defer ioctl(source.Fd(), eviocGrab, 0)
 
-	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	finished := make(chan struct{})
+	defer close(finished)
 	go func() {
-		<-interrupt
-		ioctl(source.Fd(), eviocGrab, 0)
-		ioctl(virtual.Fd(), uiDevDestroy, 0)
-		os.Exit(0)
+		select {
+		case <-ctx.Done():
+			// Closing the input device unblocks the pending evdev read so the
+			// backend can release its grab immediately.
+			_ = source.Close()
+		case <-finished:
+		}
 	}()
 
-	fmt.Printf("Using %s\n", devicePath)
-	fmt.Println("Side-button scrolling is active: Back = up, Forward = down")
-	fmt.Printf("Hold-to-scroll starts after %s and repeats every %s.\n", *holdDelayFlag, *repeatIntervalFlag)
-	fmt.Println("Press Ctrl+C to stop and restore normal mouse handling.")
-	if err := run(
-		source,
-		virtual,
-		int32(*stepsFlag),
-		*reverseFlag,
-		*holdDelayFlag,
-		*repeatIntervalFlag,
-	); err != nil {
+	holdDelay, repeatInterval, err := settings.durations()
+	if err != nil {
+		return err
+	}
+	return runEvdev(ctx, source, virtual, int32(settings.Steps), settings.Reverse, holdDelay, repeatInterval)
+}
+
+func runBackend(ctx context.Context, settings settings) error {
+	if err := settings.validate(); err != nil {
+		return err
+	}
+	useXInput := settings.Backend == "xinput"
+	if settings.Backend == "auto" && os.Getenv("DISPLAY") != "" {
+		_, xinputErr := exec.LookPath("xinput")
+		useXInput = xinputErr == nil
+	}
+	if useXInput {
+		return runXInput(ctx, settings)
+	}
+	return runEvdevBackend(ctx, settings)
+}
+
+func applyCLIOverrides(settings *settings) error {
+	backendFlag := flag.String("backend", "", "input backend: auto, xinput, or evdev")
+	xidFlag := flag.String("xid", "", "XInput device ID (auto-detected if unique)")
+	deviceFlag := flag.String("device", "", "physical mouse event device (auto-detected if unique)")
+	stepsFlag := flag.Int("steps", 0, "wheel steps emitted per side-button click")
+	reverseFlag := flag.Bool("reverse", false, "swap the up and down directions")
+	holdDelayFlag := flag.Duration("hold-delay", -1, "delay before held-button scrolling repeats")
+	repeatIntervalFlag := flag.Duration("repeat-interval", -1, "delay between held-button scroll events")
+	noTrayFlag := flag.Bool("no-tray", false, "run without the desktop interface")
+	minimizedFlag := flag.Bool("minimized", false, "start hidden (used by autostart)")
+	flag.Parse()
+
+	if *backendFlag != "" {
+		settings.Backend = *backendFlag
+	}
+	if *xidFlag != "" {
+		settings.XInputDeviceID = *xidFlag
+	}
+	if *deviceFlag != "" {
+		settings.DevicePath = *deviceFlag
+	}
+	if *stepsFlag != 0 {
+		settings.Steps = *stepsFlag
+	}
+	if *reverseFlag {
+		settings.Reverse = true
+	}
+	if *holdDelayFlag >= 0 {
+		settings.HoldDelay = holdDelayFlag.String()
+	}
+	if *repeatIntervalFlag >= 0 {
+		settings.RepeatInterval = repeatIntervalFlag.String()
+	}
+	if err := settings.validate(); err != nil {
+		return err
+	}
+	if *noTrayFlag {
+		return runWithoutDesktop(*settings)
+	}
+	return runDesktop(*settings, *minimizedFlag)
+}
+
+func runWithoutDesktop(settings settings) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	return runBackend(ctx, settings)
+}
+
+func main() {
+	settings, err := loadSettings()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := applyCLIOverrides(&settings); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
