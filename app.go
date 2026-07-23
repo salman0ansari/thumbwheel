@@ -52,16 +52,16 @@ func settingsFromControls(
 func statusText(status backendStatus) string {
 	switch status.State {
 	case backendStarting:
-		return "Starting side-button scrolling…"
+		return "Starting…"
 	case backendRunning:
-		return "● On — side-button scrolling is active"
+		return "Enabled"
 	case backendStopping:
-		return "Stopping side-button scrolling…"
+		return "Stopping…"
 	case backendStopped:
 		if status.Err != nil {
-			return "● Off — " + status.Err.Error()
+			return status.Err.Error()
 		}
-		return "● Off — side-button scrolling is disabled"
+		return "Disabled"
 	default:
 		return "Unknown status"
 	}
@@ -108,7 +108,6 @@ func runDesktop(initialSettings settings, minimized bool) error {
 
 	status := widget.NewLabel("")
 	status.Wrapping = fyne.TextWrapWord
-	status.Importance = widget.LowImportance
 	statusLight := canvas.NewCircle(statusColor(backendStatus{State: backendStopped}))
 	statusIndicator := container.NewGridWrap(fyne.NewSize(12, 12), statusLight)
 	backend := widget.NewSelect([]string{"auto", "xinput", "evdev"}, nil)
@@ -140,20 +139,28 @@ func runDesktop(initialSettings settings, minimized bool) error {
 		statusLight.Refresh()
 		switch next.State {
 		case backendRunning:
+			status.Importance = widget.SuccessImportance
 			toggle.SetText("Turn off")
 			toggle.SetIcon(theme.MediaPauseIcon())
-			toggle.Importance = widget.DangerImportance
+			toggle.Importance = widget.MediumImportance
 			toggle.Enable()
 		case backendStarting, backendStopping:
+			status.Importance = widget.WarningImportance
 			toggle.SetIcon(theme.MediaPauseIcon())
 			toggle.Importance = widget.MediumImportance
 			toggle.Disable()
 		default:
+			if next.Err != nil {
+				status.Importance = widget.DangerImportance
+			} else {
+				status.Importance = widget.MediumImportance
+			}
 			toggle.SetText("Turn on")
 			toggle.SetIcon(theme.MediaPlayIcon())
 			toggle.Importance = widget.SuccessImportance
 			toggle.Enable()
 		}
+		status.Refresh()
 		toggle.Refresh()
 	}
 
@@ -215,12 +222,11 @@ func runDesktop(initialSettings settings, minimized bool) error {
 	headerTitle.TextSize = 28
 	headerTitle.TextStyle = fyne.TextStyle{Bold: true}
 	headerSubtitle := widget.NewLabel("Make your mouse side buttons scroll.")
-	headerSubtitle.Importance = widget.LowImportance
 	header := container.NewHBox(headerIcon, container.NewVBox(headerTitle, headerSubtitle))
 
 	activityCard := widget.NewCard(
 		"Side-button scrolling",
-		"Back scrolls up · Forward scrolls down",
+		"",
 		container.NewVBox(
 			container.NewBorder(nil, nil, statusIndicator, nil, status),
 			container.NewPadded(toggle),
