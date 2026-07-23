@@ -1,6 +1,5 @@
 # Locally built executables
 /thumbwheel
-/thumbwheel.exe
 
 # Go test and coverage output
 *.test

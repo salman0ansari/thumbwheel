@@ -1,7 +1,6 @@
 # thumbwheel
 
-`thumbwheel` turns a mouse's two side buttons into system-wide scrolling on Linux
-and Windows.
+`thumbwheel` turns a mouse's two side buttons into system-wide scrolling on Linux.
 It automatically uses XInput on X11 and falls back to evdev/uinput on Wayland.
 
 - Back (`BTN_SIDE` or `BTN_BACK`) scrolls up.
