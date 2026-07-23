@@ -1,7 +1,8 @@
 # thumbwheel
 
 `thumbwheel` turns a mouse's two side buttons into system-wide scrolling on Linux.
-It automatically uses XInput on X11 and falls back to evdev/uinput on Wayland.
+It has a small settings window and system-tray menu, automatically uses XInput on
+X11, and falls back to evdev/uinput on Wayland.
 
 - Back (`BTN_SIDE` or `BTN_BACK`) scrolls up.
 - Forward (`BTN_EXTRA` or `BTN_FORWARD`) scrolls down.
@@ -11,18 +12,49 @@ It automatically uses XInput on X11 and falls back to evdev/uinput on Wayland.
 
 ## Build
 
-Install Go, then run this inside the project folder:
+Install Go, a C compiler, and your desktop's graphics development libraries, then
+run this inside the project folder:
 
 ```sh
 go build -o thumbwheel .
 ```
 
-## Run on X11
+## Desktop controls
 
-Run it as your normal desktop user—do **not** use `sudo`:
+Run the program normally to open the settings window and add a tray icon:
 
 ```sh
 ./thumbwheel
+```
+
+Side-button scrolling starts automatically. Use **Turn off** or **Turn on** from
+the window or tray menu at any time. Stopping restores the XInput button map or
+releases the evdev grab before the app reports that it is off.
+
+The window saves your backend, device, scrolling, and repeat settings in
+`$XDG_CONFIG_HOME/thumbwheel/settings.json`. Select **Start automatically when I
+log in** and click **Save & restart** to create the standard XDG autostart entry
+at `$XDG_CONFIG_HOME/autostart/thumbwheel.desktop`. It launches Thumbwheel
+minimized on future logins.
+
+Some desktop environments, notably a stock GNOME installation, need a
+StatusNotifier/AppIndicator extension before tray icons are visible. The settings
+window still works when no tray is available.
+
+For terminal-only use, including scripts and troubleshooting, pass `--no-tray`:
+
+```sh
+./thumbwheel --no-tray
+```
+
+## Run on X11
+
+Run it as your normal desktop user—do **not** use `sudo`. The settings window is
+the preferred way to select an XInput device, but these terminal commands remain
+available with `--no-tray`:
+
+```sh
+./thumbwheel --no-tray
 ```
 
 The X11 backend captures physical buttons 8 and 9, blocks their normal
@@ -33,7 +65,7 @@ applications that ignore a simple button-map change. It requires `xinput`,
 `xinput list`:
 
 ```sh
-./thumbwheel -xid 10
+./thumbwheel --no-tray -xid 10
 ```
 
 To restore this mouse manually after an unclean exit:
@@ -54,24 +86,24 @@ sudo modprobe uinput
 For the first test, run it as root:
 
 ```sh
-sudo ./thumbwheel -backend evdev
+sudo ./thumbwheel --no-tray -backend evdev
 ```
 
 If exactly one physical mouse is present, it is selected automatically. With
 multiple mice, the program lists them and asks you to select one:
 
 ```sh
-sudo ./thumbwheel -backend evdev -device /dev/input/by-id/your-mouse-event-mouse
+sudo ./thumbwheel --no-tray -backend evdev -device /dev/input/by-id/your-mouse-event-mouse
 ```
 
 Keep the terminal open and press `Ctrl+C` to stop. You can change the scroll
 speed or swap directions:
 
 ```sh
-sudo ./thumbwheel -backend evdev -steps 3
-./thumbwheel -steps 3
-./thumbwheel -reverse
-./thumbwheel -hold-delay 250ms -repeat-interval 50ms
+sudo ./thumbwheel --no-tray -backend evdev -steps 3
+./thumbwheel --no-tray -steps 3
+./thumbwheel --no-tray -reverse
+./thumbwheel --no-tray -hold-delay 250ms -repeat-interval 50ms
 ```
 
 `-hold-delay` controls how long a button must be held before repeating starts.
