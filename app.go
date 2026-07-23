@@ -177,7 +177,7 @@ func runDesktop(initialSettings settings, minimized bool) error {
 			widget.NewLabelWithStyle("Thumbwheel", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 			status,
 		),
-		container.NewVBox(toggle, autostart),
+		container.NewVBox(toggle, reverse, autostart),
 		nil,
 		nil,
 		form,
