@@ -1,4 +1,27 @@
-# thumbwheel
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/header-dark.png">
+    <img alt="Thumbwheel" src="assets/brand/header-light.png" width="460">
+  </picture>
+</p>
+
+<h3 align="center">Scroll with your mouse's side buttons.</h3>
+
+<p align="center">Back scrolls up, Forward scrolls down, everywhere on your Linux desktop.</p>
+
+<p align="center">
+  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-1f2430?style=flat&labelColor=0d1117">&nbsp;
+  <img alt="Display: X11 and Wayland" src="https://img.shields.io/badge/display-X11%20%C2%B7%20Wayland-1f2430?style=flat&labelColor=0d1117">&nbsp;
+  <img alt="Written in Rust" src="https://img.shields.io/badge/rust-2024-3b82f6?style=flat&labelColor=0d1117">&nbsp;
+  <img alt="UI: GPUI" src="https://img.shields.io/badge/ui-GPUI-3b82f6?style=flat&labelColor=0d1117">
+</p>
+
+<p align="center">
+  <a href="#build">Build</a> &nbsp;·&nbsp;
+  <a href="#desktop-controls">Desktop controls</a> &nbsp;·&nbsp;
+  <a href="#run-on-x11">X11</a> &nbsp;·&nbsp;
+  <a href="#run-on-wayland">Wayland</a>
+</p>
 
 `thumbwheel` turns a mouse's two side buttons into system-wide scrolling on Linux.
 It has a small settings window and system-tray menu, automatically uses XInput on
@@ -12,12 +35,21 @@ X11, and falls back to evdev/uinput on Wayland.
 
 ## Build
 
-Install Go, a C compiler, and your desktop's graphics development libraries, then
+Thumbwheel is written in Rust with a [GPUI](https://gpui-ce.github.io/) interface.
+Install Rust, a C compiler, and the libraries GPUI needs on Linux (Vulkan
+drivers, `libxkbcommon`, `libxcb`, `libwayland`, `fontconfig`, `freetype`), then
 run this inside the project folder:
 
 ```sh
-go build -o thumbwheel .
+cargo build --release
+cp target/release/thumbwheel .
 ```
+
+[Forge](https://forge.prismsdk.dev/) works as a drop-in replacement:
+`forge build --release`.
+
+Development builds leave out debug info to keep `target/` small; see
+`[profile.dev]` in `Cargo.toml`.
 
 ## Desktop controls
 
@@ -27,13 +59,14 @@ Run the program normally to open the settings window and add a tray icon:
 ./thumbwheel
 ```
 
-Side-button scrolling starts automatically. Use **Turn off** or **Turn on** from
-the window or tray menu at any time. Stopping restores the XInput button map or
+Side-button scrolling starts automatically. Use the switch in the window, or
+**Side-Button Scrolling** in the tray menu, to turn it off or on at any time.
+Clicking the tray icon shows or hides the window. Stopping restores the XInput button map or
 releases the evdev grab before the app reports that it is off.
 
 The window saves your backend, device, scrolling, and repeat settings in
-`$XDG_CONFIG_HOME/thumbwheel/settings.json`. Select **Start automatically when I
-log in** and click **Save & restart** to create the standard XDG autostart entry
+`$XDG_CONFIG_HOME/thumbwheel/settings.json`. Turn on **Start at login** and click
+**Save & Restart** to create the standard XDG autostart entry
 at `$XDG_CONFIG_HOME/autostart/thumbwheel.desktop`. It launches Thumbwheel
 minimized on future logins.
 
@@ -122,3 +155,11 @@ ls -l /dev/input/by-id/*-event-mouse
 If that path does not exist, use `sudo evtest` to identify the correct
 `/dev/input/eventN` device. Selecting the wrong device can temporarily block its
 input until the program is stopped.
+
+## Artwork
+
+The pixel-art icon and README headers are drawn by
+[`assets/brand/generate.py`](assets/brand/generate.py), using only the Python
+standard library. Edit the `ICON` grid or the font there and run
+`python3 assets/brand/generate.py` to redraw every image, including the app
+icon at `assets/thumbwheel-icon.png`.

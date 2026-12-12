@@ -1,0 +1,32 @@
+[package]
+name = "thumbwheel"
+version = "0.2.0"
+edition = "2024"
+description = "Turn a mouse's side buttons into system-wide scrolling on Linux"
+publish = false
+
+[dependencies]
+async-channel = "2"
+# GPUI Community Edition, from crates.io: avoids cloning the whole Zed repo.
+gpui = { package = "gpui-ce", version = "0.3", default-features = false, features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { package = "gpui_ce_platform", version = "0.3", features = ["wayland", "x11"] }
+gpui-tray = { version = "0.3", default-features = false, features = ["gpui-ce", "menu-state"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Dev builds: no debug info. This is the biggest single saving on target/ size.
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+debug = 0
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
