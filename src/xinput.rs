@@ -219,10 +219,16 @@ pub fn run(settings: &Settings, stop: &StopSignal) -> Result<(), String> {
         .args(["test-xi2", "--root"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("start XInput event capture: {e}"))?;
     let stdout = capture.stdout.take().expect("piped stdout");
+    let mut stderr = capture.stderr.take().expect("piped stderr");
+    let stderr_reader = thread::spawn(move || {
+        let mut text = String::new();
+        let _ = std::io::Read::read_to_string(&mut stderr, &mut text);
+        text
+    });
     let mut restore = Restore { id: id.clone(), original: original.clone(), capture, mapped: false };
 
     let mut mapping = original;
@@ -286,10 +292,13 @@ pub fn run(settings: &Settings, stop: &StopSignal) -> Result<(), String> {
                 if stop.is_stopped() {
                     return Ok(());
                 }
-                return Err(match error {
-                    Some(error) => format!("read XInput events: {error}"),
-                    None => "capture XInput events: event listener stopped unexpectedly".into(),
-                });
+                if let Some(error) = error {
+                    return Err(format!("read XInput events: {error}"));
+                }
+                let _ = restore.capture.kill();
+                let _ = restore.capture.wait();
+                let stderr = stderr_reader.join().unwrap_or_default();
+                return Err(capture_failure(&stderr));
             }
             Message::Button(event) => {
                 if event.device_id != id || !(event.button == 8 || event.button == 9) {
@@ -304,6 +313,20 @@ pub fn run(settings: &Settings, stop: &StopSignal) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Explains why `xinput test-xi2` exited.
+fn capture_failure(stderr: &str) -> String {
+    if stderr.contains("BadAccess") {
+        // X11 lets only one client select button presses on the root window.
+        return "another program is already capturing mouse buttons; \
+                is Thumbwheel already running?"
+            .into();
+    }
+    match stderr.lines().map(str::trim).find(|line| !line.is_empty()) {
+        Some(first) => format!("capture XInput events: {first}"),
+        None => "capture XInput events: event listener stopped unexpectedly".into(),
+    }
 }
 
 /// Signals its `StopSignal` when dropped.
@@ -352,6 +375,17 @@ mod tests {
     fn ignores_other_events() {
         let results = feed(&["EVENT type 17 (RawMotion)", "    device: 2 (10)", "    detail: 0"]);
         assert!(results.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn explains_capture_failures() {
+        let busy = "X Error of failed request:  BadAccess (attempt to access private resource denied)\n";
+        assert!(capture_failure(busy).contains("already running"));
+        assert_eq!(
+            capture_failure("\nUnable to connect to X server\n"),
+            "capture XInput events: Unable to connect to X server"
+        );
+        assert!(capture_failure("").contains("stopped unexpectedly"));
     }
 
     #[test]
