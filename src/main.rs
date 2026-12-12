@@ -2,6 +2,7 @@
 mod duration;
 mod repeat;
 mod stop;
+mod xinput;
 mod settings;
 
 fn main() {

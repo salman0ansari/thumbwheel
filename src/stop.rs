@@ -57,6 +57,18 @@ impl StopSignal {
     }
 }
 
+/// Blocks until any of the signals is stopped.
+pub fn wait_any(signals: &[&StopSignal]) {
+    while !signals.iter().any(|s| s.is_stopped()) {
+        let mut pollfds: Vec<libc::pollfd> = signals
+            .iter()
+            .map(|s| libc::pollfd { fd: s.fd(), events: libc::POLLIN, revents: 0 })
+            .collect();
+        // SAFETY: `pollfds` is a valid array of the given length.
+        unsafe { libc::poll(pollfds.as_mut_ptr(), pollfds.len() as libc::nfds_t, -1) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
