@@ -229,15 +229,18 @@ func runDesktop(initialSettings settings, minimized bool) error {
 	headerTitle := canvas.NewText("Thumbwheel", theme.ForegroundColor())
 	headerTitle.TextSize = 28
 	headerTitle.TextStyle = fyne.TextStyle{Bold: true}
+	headerTitle.Alignment = fyne.TextAlignLeading
 	headerSubtitle := widget.NewLabel("Make your mouse side buttons scroll.")
-	header := container.NewHBox(headerIcon, container.NewVBox(headerTitle, headerSubtitle))
+	headerText := container.NewVBox(headerTitle, headerSubtitle)
+	header := container.NewHBox(headerIcon, headerText)
 
+	statusRow := container.NewBorder(nil, nil, container.NewCenter(statusIndicator), nil, status)
 	activityCard := widget.NewCard(
 		"Side-button scrolling",
 		"",
 		container.NewVBox(
-			container.NewBorder(nil, nil, statusIndicator, nil, status),
-			container.NewPadded(toggle),
+			statusRow,
+			toggle,
 		),
 	)
 	backendCard := widget.NewCard(
@@ -265,7 +268,7 @@ func runDesktop(initialSettings settings, minimized bool) error {
 	startupCard := widget.NewCard(
 		"Startup",
 		"Launch Thumbwheel minimized when you log in.",
-		container.NewVBox(autostart),
+		autostart,
 	)
 	content := container.NewVBox(
 		header,
