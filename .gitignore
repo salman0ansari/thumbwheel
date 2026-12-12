@@ -1,11 +1,6 @@
 # Locally built executables
 /thumbwheel
 
-# Go test and coverage output
-*.test
-*.out
-coverage.*
-
 # Local editor and OS metadata
 .idea/
 .vscode/

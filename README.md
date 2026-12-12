@@ -12,12 +12,21 @@ X11, and falls back to evdev/uinput on Wayland.
 
 ## Build
 
-Install Go, a C compiler, and your desktop's graphics development libraries, then
+Thumbwheel is written in Rust with a [GPUI](https://gpui-ce.github.io/) interface.
+Install Rust, a C compiler, and the libraries GPUI needs on Linux (Vulkan
+drivers, `libxkbcommon`, `libxcb`, `libwayland`, `fontconfig`, `freetype`), then
 run this inside the project folder:
 
 ```sh
-go build -o thumbwheel .
+cargo build --release
+cp target/release/thumbwheel .
 ```
+
+[Forge](https://forge.prismsdk.dev/) works as a drop-in replacement:
+`forge build --release`.
+
+Development builds leave out debug info to keep `target/` small; see
+`[profile.dev]` in `Cargo.toml`.
 
 ## Desktop controls
 
@@ -27,13 +36,14 @@ Run the program normally to open the settings window and add a tray icon:
 ./thumbwheel
 ```
 
-Side-button scrolling starts automatically. Use **Turn off** or **Turn on** from
-the window or tray menu at any time. Stopping restores the XInput button map or
+Side-button scrolling starts automatically. Use the switch in the window, or
+**Side-Button Scrolling** in the tray menu, to turn it off or on at any time.
+Clicking the tray icon shows or hides the window. Stopping restores the XInput button map or
 releases the evdev grab before the app reports that it is off.
 
 The window saves your backend, device, scrolling, and repeat settings in
-`$XDG_CONFIG_HOME/thumbwheel/settings.json`. Select **Start automatically when I
-log in** and click **Save & restart** to create the standard XDG autostart entry
+`$XDG_CONFIG_HOME/thumbwheel/settings.json`. Turn on **Start at login** and click
+**Save & Restart** to create the standard XDG autostart entry
 at `$XDG_CONFIG_HOME/autostart/thumbwheel.desktop`. It launches Thumbwheel
 minimized on future logins.
 
