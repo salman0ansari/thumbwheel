@@ -1,4 +1,27 @@
-# thumbwheel
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/header-dark.png">
+    <img alt="Thumbwheel" src="assets/brand/header-light.png" width="460">
+  </picture>
+</p>
+
+<h3 align="center">Scroll with your mouse's side buttons.</h3>
+
+<p align="center">Back scrolls up, Forward scrolls down, everywhere on your Linux desktop.</p>
+
+<p align="center">
+  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-1f2430?style=flat&labelColor=0d1117">&nbsp;
+  <img alt="Display: X11 and Wayland" src="https://img.shields.io/badge/display-X11%20%C2%B7%20Wayland-1f2430?style=flat&labelColor=0d1117">&nbsp;
+  <img alt="Written in Rust" src="https://img.shields.io/badge/rust-2024-3b82f6?style=flat&labelColor=0d1117">&nbsp;
+  <img alt="UI: GPUI" src="https://img.shields.io/badge/ui-GPUI-3b82f6?style=flat&labelColor=0d1117">
+</p>
+
+<p align="center">
+  <a href="#build">Build</a> &nbsp;·&nbsp;
+  <a href="#desktop-controls">Desktop controls</a> &nbsp;·&nbsp;
+  <a href="#run-on-x11">X11</a> &nbsp;·&nbsp;
+  <a href="#run-on-wayland">Wayland</a>
+</p>
 
 `thumbwheel` turns a mouse's two side buttons into system-wide scrolling on Linux.
 It has a small settings window and system-tray menu, automatically uses XInput on
@@ -132,3 +155,11 @@ ls -l /dev/input/by-id/*-event-mouse
 If that path does not exist, use `sudo evtest` to identify the correct
 `/dev/input/eventN` device. Selecting the wrong device can temporarily block its
 input until the program is stopped.
+
+## Artwork
+
+The pixel-art icon and README headers are drawn by
+[`assets/brand/generate.py`](assets/brand/generate.py), using only the Python
+standard library. Edit the `ICON` grid or the font there and run
+`python3 assets/brand/generate.py` to redraw every image, including the app
+icon at `assets/thumbwheel-icon.png`.

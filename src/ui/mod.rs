@@ -43,11 +43,11 @@ pub fn run(settings: Settings, minimized: bool) -> Result<(), String> {
         .map_err(|e| format!("decode icon: {e}"))?;
     let window_icon = Arc::new(
         decoded
-            .resize(128, 128, image::imageops::FilterType::Lanczos3)
+            .resize(128, 128, image::imageops::FilterType::Triangle)
             .to_rgba8(),
     );
     let tray_rgba = decoded
-        .resize_exact(64, 64, image::imageops::FilterType::Lanczos3)
+        .resize_exact(64, 64, image::imageops::FilterType::Triangle)
         .to_rgba8();
 
     gpui_platform::application()

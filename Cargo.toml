@@ -3,7 +3,6 @@ name = "thumbwheel"
 version = "0.2.0"
 edition = "2024"
 description = "Turn a mouse's side buttons into system-wide scrolling on Linux"
-license = "MIT"
 publish = false
 
 [dependencies]
