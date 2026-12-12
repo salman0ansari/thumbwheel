@@ -1,5 +1,6 @@
 #![allow(dead_code)] // Removed once the backends use everything.
 mod duration;
+mod evdev;
 mod repeat;
 mod stop;
 mod xinput;
