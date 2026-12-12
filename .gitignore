@@ -11,3 +11,6 @@ coverage.*
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Rust build output
+/target/
