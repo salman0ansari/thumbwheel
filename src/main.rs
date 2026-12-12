@@ -1,4 +1,7 @@
+#![allow(dead_code)] // Removed once the backends use everything.
 mod duration;
+mod repeat;
+mod stop;
 mod settings;
 
 fn main() {
