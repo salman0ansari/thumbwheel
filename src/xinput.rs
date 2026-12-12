@@ -55,7 +55,11 @@ impl RawButtonParser {
             return None;
         }
         let button = detail.parse().ok()?;
-        Some(RawButtonEvent { device_id: self.device.clone(), button, pressed: self.pressed })
+        Some(RawButtonEvent {
+            device_id: self.device.clone(),
+            button,
+            pressed: self.pressed,
+        })
     }
 }
 
@@ -141,7 +145,10 @@ fn choose_mouse(requested: &str) -> Result<(String, Vec<String>), String> {
         [only] => Ok((only.id.clone(), get_button_map(&only.id)?)),
         many => Err(format!(
             "multiple XInput mice have side buttons (IDs {}); choose one in Settings or with -xid",
-            many.iter().map(|m| m.id.as_str()).collect::<Vec<_>>().join(", ")
+            many.iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
 }
@@ -165,7 +172,14 @@ fn require(name: &str, why: &str) -> Result<PathBuf, String> {
 
 fn emit_wheel(xdotool: &PathBuf, button: u32, steps: u32) -> Result<(), String> {
     let output = Command::new(xdotool)
-        .args(["click", "--repeat", &steps.to_string(), "--delay", "0", &button.to_string()])
+        .args([
+            "click",
+            "--repeat",
+            &steps.to_string(),
+            "--delay",
+            "0",
+            &button.to_string(),
+        ])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("emit X11 wheel event: {e}"))?;
@@ -198,9 +212,10 @@ impl Drop for Restore {
         let _ = self.capture.kill();
         let _ = self.capture.wait();
         if self.mapped
-            && let Err(error) = set_button_map(&self.id, &self.original) {
-                eprintln!("warning: could not restore original mapping: {error}");
-            }
+            && let Err(error) = set_button_map(&self.id, &self.original)
+        {
+            eprintln!("warning: could not restore original mapping: {error}");
+        }
     }
 }
 
@@ -229,7 +244,12 @@ pub fn run(settings: &Settings, stop: &StopSignal) -> Result<(), String> {
         let _ = std::io::Read::read_to_string(&mut stderr, &mut text);
         text
     });
-    let mut restore = Restore { id: id.clone(), original: original.clone(), capture, mapped: false };
+    let mut restore = Restore {
+        id: id.clone(),
+        original: original.clone(),
+        capture,
+        mapped: false,
+    };
 
     let mut mapping = original;
     mapping[7] = "0".into();
@@ -250,9 +270,10 @@ pub fn run(settings: &Settings, stop: &StopSignal) -> Result<(), String> {
                 Ok(0) => break None,
                 Ok(_) => {
                     if let Some(event) = parser.consume(line.trim_end_matches('\n'))
-                        && reader_tx.send(Message::Button(event)).is_err() {
-                            return;
-                        }
+                        && reader_tx.send(Message::Button(event)).is_err()
+                    {
+                        return;
+                    }
                 }
                 Err(error) => break Some(error.to_string()),
             }
@@ -358,28 +379,45 @@ mod tests {
         assert!(results[..3].iter().all(Option::is_none));
         assert_eq!(
             results[3],
-            Some(RawButtonEvent { device_id: "10".into(), button: 8, pressed: true })
+            Some(RawButtonEvent {
+                device_id: "10".into(),
+                button: 8,
+                pressed: true
+            })
         );
     }
 
     #[test]
     fn parses_release() {
-        let results = feed(&["EVENT type 16 (RawButtonRelease)", "    device: 2 (10)", "    detail: 9"]);
+        let results = feed(&[
+            "EVENT type 16 (RawButtonRelease)",
+            "    device: 2 (10)",
+            "    detail: 9",
+        ]);
         assert_eq!(
             results[2],
-            Some(RawButtonEvent { device_id: "10".into(), button: 9, pressed: false })
+            Some(RawButtonEvent {
+                device_id: "10".into(),
+                button: 9,
+                pressed: false
+            })
         );
     }
 
     #[test]
     fn ignores_other_events() {
-        let results = feed(&["EVENT type 17 (RawMotion)", "    device: 2 (10)", "    detail: 0"]);
+        let results = feed(&[
+            "EVENT type 17 (RawMotion)",
+            "    device: 2 (10)",
+            "    detail: 0",
+        ]);
         assert!(results.iter().all(Option::is_none));
     }
 
     #[test]
     fn explains_capture_failures() {
-        let busy = "X Error of failed request:  BadAccess (attempt to access private resource denied)\n";
+        let busy =
+            "X Error of failed request:  BadAccess (attempt to access private resource denied)\n";
         assert!(capture_failure(busy).contains("already running"));
         assert_eq!(
             capture_failure("\nUnable to connect to X server\n"),
@@ -400,8 +438,14 @@ mod tests {
         assert_eq!(
             parse_pointer_list(output),
             vec![
-                XInputPointer { id: "10".into(), name: "Logitech G502 HERO Gaming Mouse".into() },
-                XInputPointer { id: "12".into(), name: "ELAN Touchpad".into() },
+                XInputPointer {
+                    id: "10".into(),
+                    name: "Logitech G502 HERO Gaming Mouse".into()
+                },
+                XInputPointer {
+                    id: "12".into(),
+                    name: "ELAN Touchpad".into()
+                },
             ]
         );
     }

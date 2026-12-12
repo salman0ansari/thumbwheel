@@ -5,6 +5,7 @@ mod evdev;
 mod repeat;
 mod settings;
 mod stop;
+mod ui;
 mod xinput;
 
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -28,7 +29,10 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     settings.validate()?;
-    run_without_desktop(settings)
+    if options.no_tray {
+        return run_without_desktop(settings);
+    }
+    ui::run(settings, options.minimized)
 }
 
 /// Runs in the terminal until Ctrl+C, SIGTERM or SIGHUP.
@@ -74,13 +78,20 @@ fn on_termination_signal() -> Result<StopSignal, String> {
             action.sa_flags = libc::SA_RESTART;
             libc::sigemptyset(&mut action.sa_mask);
             if libc::sigaction(signal, &action, std::ptr::null_mut()) != 0 {
-                return Err(format!("install signal handler: {}", std::io::Error::last_os_error()));
+                return Err(format!(
+                    "install signal handler: {}",
+                    std::io::Error::last_os_error()
+                ));
             }
         }
     }
     let forward = result.clone();
     std::thread::spawn(move || {
-        let mut pollfd = libc::pollfd { fd: raw.fd(), events: libc::POLLIN, revents: 0 };
+        let mut pollfd = libc::pollfd {
+            fd: raw.fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
         loop {
             // SAFETY: one valid pollfd.
             let ready = unsafe { libc::poll(&mut pollfd, 1, -1) };

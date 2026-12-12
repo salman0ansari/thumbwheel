@@ -85,7 +85,8 @@ impl Default for Settings {
 impl Settings {
     /// The hold delay and repeat interval as durations.
     pub fn durations(&self) -> Result<(Duration, Duration), String> {
-        let hold = duration::parse(&self.hold_delay).map_err(|e| format!("invalid hold delay: {e}"))?;
+        let hold =
+            duration::parse(&self.hold_delay).map_err(|e| format!("invalid hold delay: {e}"))?;
         let repeat = duration::parse(&self.repeat_interval)
             .map_err(|e| format!("invalid repeat interval: {e}"))?;
         Ok((hold, repeat))
@@ -114,7 +115,9 @@ fn user_config_dir() -> Result<PathBuf, String> {
     }
     match std::env::var_os("HOME").filter(|v| !v.is_empty()) {
         Some(home) => Ok(PathBuf::from(home).join(".config")),
-        None => Err("find configuration directory: neither $XDG_CONFIG_HOME nor $HOME is set".into()),
+        None => {
+            Err("find configuration directory: neither $XDG_CONFIG_HOME nor $HOME is set".into())
+        }
     }
 }
 
@@ -131,7 +134,9 @@ pub fn load() -> Result<Settings, String> {
     };
     let stored: Settings =
         serde_json::from_slice(&contents).map_err(|e| format!("read settings: {e}"))?;
-    stored.validate().map_err(|e| format!("read settings: {e}"))?;
+    stored
+        .validate()
+        .map_err(|e| format!("read settings: {e}"))?;
     Ok(stored)
 }
 
@@ -147,7 +152,9 @@ pub fn save(settings: &Settings) -> Result<(), String> {
 }
 
 pub fn autostart_path() -> Result<PathBuf, String> {
-    Ok(user_config_dir()?.join("autostart").join("thumbwheel.desktop"))
+    Ok(user_config_dir()?
+        .join("autostart")
+        .join("thumbwheel.desktop"))
 }
 
 pub fn autostart_enabled() -> Result<bool, String> {
@@ -198,7 +205,10 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
 
 fn create_private_dir(path: &std::path::Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(path)
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
 }
 
 fn write_private(path: &std::path::Path, contents: &[u8]) -> io::Result<()> {
@@ -222,7 +232,8 @@ pub(crate) mod tests {
     pub static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     pub fn temp_config_home(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("thumbwheel-test-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("thumbwheel-test-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -250,7 +261,10 @@ pub(crate) mod tests {
         set_autostart(true).unwrap();
         assert!(autostart_enabled().unwrap());
         let contents = fs::read_to_string(autostart_path().unwrap()).unwrap();
-        assert!(contents.contains("Exec=") && contents.contains("--minimized"), "{contents}");
+        assert!(
+            contents.contains("Exec=") && contents.contains("--minimized"),
+            "{contents}"
+        );
 
         set_autostart(false).unwrap();
         assert!(!autostart_path().unwrap().exists());
@@ -291,7 +305,10 @@ pub(crate) mod tests {
 
     #[test]
     fn desktop_arguments() {
-        assert_eq!(desktop_argument("/usr/local/bin/thumbwheel"), "/usr/local/bin/thumbwheel");
+        assert_eq!(
+            desktop_argument("/usr/local/bin/thumbwheel"),
+            "/usr/local/bin/thumbwheel"
+        );
         assert_eq!(
             desktop_argument("/home/me/My Apps/thumbwheel"),
             "\"/home/me/My Apps/thumbwheel\""

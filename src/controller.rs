@@ -44,7 +44,10 @@ impl Shared {
 
     /// Called with the lock held so listeners see updates in order.
     fn notify(&self, inner: &Inner) {
-        (self.listener)(Status { state: inner.state, error: inner.error.clone() });
+        (self.listener)(Status {
+            state: inner.state,
+            error: inner.error.clone(),
+        });
     }
 }
 
@@ -58,7 +61,11 @@ impl Controller {
     pub fn new(listener: impl Fn(Status) + Send + Sync + 'static) -> Self {
         Controller {
             shared: Arc::new(Shared {
-                inner: Mutex::new(Inner { state: State::Stopped, error: None, stop: None }),
+                inner: Mutex::new(Inner {
+                    state: State::Stopped,
+                    error: None,
+                    stop: None,
+                }),
                 stopped: Condvar::new(),
                 listener: Box::new(listener),
             }),
@@ -67,7 +74,10 @@ impl Controller {
 
     pub fn status(&self) -> Status {
         let inner = self.shared.lock();
-        Status { state: inner.state, error: inner.error.clone() }
+        Status {
+            state: inner.state,
+            error: inner.error.clone(),
+        }
     }
 
     pub fn start(&self, settings: Settings) -> Result<(), String> {
@@ -97,7 +107,11 @@ impl Controller {
                 }
                 let result = run_backend(&settings, &stop);
                 let mut inner = shared.lock();
-                inner.error = if stop.is_stopped() { None } else { result.err() };
+                inner.error = if stop.is_stopped() {
+                    None
+                } else {
+                    result.err()
+                };
                 inner.state = State::Stopped;
                 inner.stop = None;
                 shared.notify(&inner);
@@ -119,7 +133,11 @@ impl Controller {
             stop.stop();
         }
         while inner.state != State::Stopped {
-            inner = self.shared.stopped.wait(inner).unwrap_or_else(|p| p.into_inner());
+            inner = self
+                .shared
+                .stopped
+                .wait(inner)
+                .unwrap_or_else(|p| p.into_inner());
         }
     }
 
@@ -127,7 +145,11 @@ impl Controller {
     pub fn wait(&self) -> Option<String> {
         let mut inner = self.shared.lock();
         while inner.state != State::Stopped {
-            inner = self.shared.stopped.wait(inner).unwrap_or_else(|p| p.into_inner());
+            inner = self
+                .shared
+                .stopped
+                .wait(inner)
+                .unwrap_or_else(|p| p.into_inner());
         }
         inner.error.clone()
     }

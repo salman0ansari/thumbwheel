@@ -49,10 +49,18 @@ struct InputEvent {
 
 impl InputEvent {
     fn new(kind: u16, code: u16, value: i32) -> Self {
-        let mut time = libc::timeval { tv_sec: 0, tv_usec: 0 };
+        let mut time = libc::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        };
         // SAFETY: valid out-pointer; a null timezone is allowed.
         unsafe { libc::gettimeofday(&mut time, std::ptr::null_mut()) };
-        InputEvent { time, kind, code, value }
+        InputEvent {
+            time,
+            kind,
+            code,
+            value,
+        }
     }
 }
 
@@ -141,7 +149,9 @@ impl VirtualMouse {
         // Let udev/libinput notice the new device before the physical one is
         // grabbed, which avoids a brief loss of pointer input.
         thread::sleep(Duration::from_millis(250));
-        Ok(VirtualMouse { file: Mutex::new(file) })
+        Ok(VirtualMouse {
+            file: Mutex::new(file),
+        })
     }
 
     fn write(&self, events: &[InputEvent]) -> io::Result<()> {
@@ -153,7 +163,10 @@ impl VirtualMouse {
     }
 
     fn scroll(&self, delta: i32) -> io::Result<()> {
-        self.write(&[InputEvent::new(EV_REL, REL_WHEEL, delta), InputEvent::new(EV_SYN, 0, 0)])
+        self.write(&[
+            InputEvent::new(EV_REL, REL_WHEEL, delta),
+            InputEvent::new(EV_SYN, 0, 0),
+        ])
     }
 }
 
@@ -199,7 +212,10 @@ pub fn candidate_devices() -> Vec<PathBuf> {
 
 /// A readable name for a `by-id` path, e.g. "Logitech G502 HERO".
 pub fn device_label(path: &Path) -> String {
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
     let trimmed = name
         .trim_start_matches("usb-")
         .trim_start_matches("platform-")
@@ -221,7 +237,9 @@ pub fn device_label(path: &Path) -> String {
     };
     // Some devices start with their USB vendor ID ("18f8_USB_GAMING_MOUSE").
     let base = match base.split_once('_') {
-        Some((head, tail)) if head.len() == 4 && head.bytes().all(|b| b.is_ascii_hexdigit()) => tail,
+        Some((head, tail)) if head.len() == 4 && head.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            tail
+        }
         _ => base,
     };
     base.replace('_', " ")
@@ -233,24 +251,32 @@ fn choose_device(requested: &str) -> Result<PathBuf, String> {
     }
     let candidates = candidate_devices();
     match candidates.as_slice() {
-        [] => Err("no mouse found; choose its event device in Settings or with -device /dev/input/eventN".into()),
+        [] => Err(
+            "no mouse found; choose its event device in Settings or with -device /dev/input/eventN"
+                .into(),
+        ),
         [only] => Ok(only.clone()),
         many => Err(format!(
             "multiple mice found; choose one in Settings or with -device:\n  {}",
-            many.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n  ")
+            many.iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join("\n  ")
         )),
     }
 }
 
 pub fn run(settings: &Settings, stop: &StopSignal) -> Result<(), String> {
     let device_path = choose_device(&settings.device_path)?;
-    let mut source = File::open(&device_path)
-        .map_err(|e| format!("open {}: {e}", device_path.display()))?;
+    let mut source =
+        File::open(&device_path).map_err(|e| format!("open {}: {e}", device_path.display()))?;
     let (hold_delay, repeat_interval) = settings.durations()?;
 
     let virtual_mouse = Arc::new(VirtualMouse::create()?);
     ioctl(&source, EVIOCGRAB, 1).map_err(|e| format!("grab {}: {e}", device_path.display()))?;
-    let grabbed = source.try_clone().map_err(|e| format!("grab {}: {e}", device_path.display()))?;
+    let grabbed = source
+        .try_clone()
+        .map_err(|e| format!("grab {}: {e}", device_path.display()))?;
     let _grab = Grab(&grabbed);
 
     let failure: Arc<Mutex<Option<String>>> = Arc::default();
@@ -280,9 +306,21 @@ pub fn run(settings: &Settings, stop: &StopSignal) -> Result<(), String> {
     let mut pending = 0usize;
     loop {
         let mut pollfds = [
-            libc::pollfd { fd: source.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: stop.fd(), events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: wake.fd(), events: libc::POLLIN, revents: 0 },
+            libc::pollfd {
+                fd: source.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: stop.fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: wake.fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         // SAFETY: valid array of three pollfds.
         let ready = unsafe { libc::poll(pollfds.as_mut_ptr(), 3, -1) };
@@ -303,7 +341,10 @@ pub fn run(settings: &Settings, stop: &StopSignal) -> Result<(), String> {
         if pollfds[0].revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0
             && pollfds[0].revents & libc::POLLIN == 0
         {
-            return Err(format!("read mouse events: {} was disconnected", device_path.display()));
+            return Err(format!(
+                "read mouse events: {} was disconnected",
+                device_path.display()
+            ));
         }
         if pollfds[0].revents & libc::POLLIN == 0 {
             continue;
@@ -367,7 +408,9 @@ mod tests {
 
     #[test]
     fn device_labels() {
-        let path = Path::new("/dev/input/by-id/usb-Logitech_G502_HERO_Gaming_Mouse_0E6D395D3333-event-mouse");
+        let path = Path::new(
+            "/dev/input/by-id/usb-Logitech_G502_HERO_Gaming_Mouse_0E6D395D3333-event-mouse",
+        );
         assert_eq!(device_label(path), "Logitech G502 HERO Gaming Mouse");
         let path = Path::new("/dev/input/by-id/usb-18f8_USB_GAMING_MOUSE-event-mouse");
         assert_eq!(device_label(path), "USB GAMING MOUSE");

@@ -59,7 +59,9 @@ pub fn parse(args: &[String], settings: &mut Settings) -> Result<Options, String
             if let Some(value) = &inline {
                 return Ok(value.clone());
             }
-            let value = args.get(index).ok_or_else(|| format!("flag needs an argument: -{name}"))?;
+            let value = args
+                .get(index)
+                .ok_or_else(|| format!("flag needs an argument: -{name}"))?;
             index += 1;
             Ok(value.clone())
         };
@@ -70,8 +72,9 @@ pub fn parse(args: &[String], settings: &mut Settings) -> Result<Options, String
             "device" => settings.device_path = value()?,
             "steps" => {
                 let text = value()?;
-                settings.steps =
-                    text.parse().map_err(|_| format!("invalid value {text:?} for -steps"))?;
+                settings.steps = text
+                    .parse()
+                    .map_err(|_| format!("invalid value {text:?} for -steps"))?;
             }
             "reverse" => settings.reverse = boolean(&inline)?,
             "hold-delay" => settings.hold_delay = normalized_duration(&value()?, name)?,
@@ -104,8 +107,16 @@ mod tests {
     #[test]
     fn go_style_flags() {
         let (options, settings) = run(&[
-            "-backend", "evdev", "--steps=3", "-reverse", "-hold-delay", "0.25s",
-            "-repeat-interval=50ms", "-no-tray", "-device", "/dev/input/event4",
+            "-backend",
+            "evdev",
+            "--steps=3",
+            "-reverse",
+            "-hold-delay",
+            "0.25s",
+            "-repeat-interval=50ms",
+            "-no-tray",
+            "-device",
+            "/dev/input/event4",
         ])
         .unwrap();
         assert!(options.no_tray && !options.minimized);

@@ -7,6 +7,12 @@ license = "MIT"
 publish = false
 
 [dependencies]
+async-channel = "2"
+# GPUI Community Edition, from crates.io: avoids cloning the whole Zed repo.
+gpui = { package = "gpui-ce", version = "0.3", default-features = false, features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { package = "gpui_ce_platform", version = "0.3", features = ["wayland", "x11"] }
+gpui-tray = { version = "0.3", default-features = false, features = ["gpui-ce", "menu-state"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

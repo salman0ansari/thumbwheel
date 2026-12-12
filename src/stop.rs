@@ -24,7 +24,12 @@ impl StopSignal {
         }
         // SAFETY: `fd` is a freshly created descriptor that nothing else owns.
         let eventfd = unsafe { OwnedFd::from_raw_fd(fd) };
-        Ok(StopSignal { inner: Arc::new(Inner { stopped: AtomicBool::new(false), eventfd }) })
+        Ok(StopSignal {
+            inner: Arc::new(Inner {
+                stopped: AtomicBool::new(false),
+                eventfd,
+            }),
+        })
     }
 
     pub fn stop(&self) {
@@ -34,7 +39,11 @@ impl StopSignal {
         let one: u64 = 1;
         // SAFETY: writes 8 bytes from a valid u64 to an eventfd we own.
         unsafe {
-            libc::write(self.inner.eventfd.as_raw_fd(), (&one as *const u64).cast(), 8);
+            libc::write(
+                self.inner.eventfd.as_raw_fd(),
+                (&one as *const u64).cast(),
+                8,
+            );
         }
     }
 
@@ -50,7 +59,11 @@ impl StopSignal {
     /// Blocks until `stop` is called.
     pub fn wait(&self) {
         while !self.is_stopped() {
-            let mut pollfd = libc::pollfd { fd: self.fd(), events: libc::POLLIN, revents: 0 };
+            let mut pollfd = libc::pollfd {
+                fd: self.fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             // SAFETY: one valid pollfd.
             unsafe { libc::poll(&mut pollfd, 1, -1) };
         }
@@ -62,7 +75,11 @@ pub fn wait_any(signals: &[&StopSignal]) {
     while !signals.iter().any(|s| s.is_stopped()) {
         let mut pollfds: Vec<libc::pollfd> = signals
             .iter()
-            .map(|s| libc::pollfd { fd: s.fd(), events: libc::POLLIN, revents: 0 })
+            .map(|s| libc::pollfd {
+                fd: s.fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            })
             .collect();
         // SAFETY: `pollfds` is a valid array of the given length.
         unsafe { libc::poll(pollfds.as_mut_ptr(), pollfds.len() as libc::nfds_t, -1) };

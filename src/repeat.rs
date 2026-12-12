@@ -36,11 +36,16 @@ impl ScrollRepeater {
                 let mut deadline: Option<Instant> = None;
                 let failure = loop {
                     let next = match deadline {
-                        Some(at) => receiver.recv_timeout(at.saturating_duration_since(Instant::now())),
+                        Some(at) => {
+                            receiver.recv_timeout(at.saturating_duration_since(Instant::now()))
+                        }
                         None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
                     };
                     match next {
-                        Ok(Command { direction, pressed: true }) => {
+                        Ok(Command {
+                            direction,
+                            pressed: true,
+                        }) => {
                             if active == direction {
                                 continue;
                             }
@@ -50,7 +55,10 @@ impl ScrollRepeater {
                             }
                             deadline = Some(Instant::now() + hold_delay);
                         }
-                        Ok(Command { direction, pressed: false }) => {
+                        Ok(Command {
+                            direction,
+                            pressed: false,
+                        }) => {
                             if active == direction {
                                 active = 0;
                                 deadline = None;
@@ -74,7 +82,10 @@ impl ScrollRepeater {
                 }
             })
             .expect("spawn scroll repeater thread");
-        ScrollRepeater { commands: Some(commands), thread: Some(thread) }
+        ScrollRepeater {
+            commands: Some(commands),
+            thread: Some(thread),
+        }
     }
 
     /// Reports a press or release. Returns false once the repeater has stopped.
@@ -126,7 +137,10 @@ mod tests {
         repeater.set(1, true);
         assert_eq!(recv(&events, 100), 1);
         repeater.set(1, false);
-        assert!(events.recv_timeout(Duration::from_millis(90)).is_err(), "single click repeated");
+        assert!(
+            events.recv_timeout(Duration::from_millis(90)).is_err(),
+            "single click repeated"
+        );
     }
 
     #[test]
@@ -162,7 +176,9 @@ mod tests {
             move |error| errors_tx.send(error).unwrap(),
         );
         repeater.set(1, true);
-        let error = errors.recv_timeout(Duration::from_millis(100)).expect("no error reported");
+        let error = errors
+            .recv_timeout(Duration::from_millis(100))
+            .expect("no error reported");
         assert_eq!(error, "emit failed");
     }
 }
